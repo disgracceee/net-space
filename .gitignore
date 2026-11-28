@@ -1,0 +1,36 @@
+# Настройки редактора VS Code
+.vscode/
+
+# Директории сборки (CMake, ручная сборка)
+build/
+out/
+bin/
+
+# Бинарники (готовые программы для Windows/Linux/Mac)
+*.exe
+*.out
+*.app
+
+# Объектные файлы (промежуточный мусор)
+*.o
+*.obj
+
+# Файлы отладки
+*.pdb
+*.ilk
+*.idb
+
+# Системный мусор
+.DS_Store
+Thumbs.db
+
+# Артефакты CMake (если сборка в корне репозитория)
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+Makefile
+
+# Прочие IDE
+.idea/
+cmake-build-debug/
