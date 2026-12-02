@@ -1,4 +1,4 @@
-#include "room.hpp"
+#include "netchat/room.hpp"
 
 
 namespace netchat {

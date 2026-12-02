@@ -8,7 +8,31 @@
 
 namespace netchat
 {
-    server::server(uint16_t port) : fd_lst(create_listener_socket(port)) {}
+    void server::helper_for_message_if_error(std::string error, Client *c)
+    {
+        if (c->outbuff.size() + error.size() > MAX_OUTBUFF)
+        {
+            c->alive = false;
+            return;
+        }
+        packaging_prefix_proto(error.data(), c->outbuff, static_cast<uint32_t>(error.size()));
+        send(c);
+        if (c->alive == false)
+        {
+            return;
+        }
+    }
+    void server::move_all_to_general(Room &r)
+    {
+        for (auto cl : r.clients())
+        {
+            rooms.at("general").join(cl);
+            cl->nameroom = "general";
+        }
+    }
+    server::server(uint16_t port) : fd_lst(create_listener_socket(port)) {
+        rooms.try_emplace("general", "general");
+    }
     void server::run()
     {
         signal(SIGPIPE, SIG_IGN);
@@ -54,7 +78,8 @@ namespace netchat
                         }
                     }
                 }
-                if(!c->alive){
+                if (!c->alive)
+                {
                     dead_clients.push_back(c);
                     continue;
                 }
@@ -71,7 +96,8 @@ namespace netchat
 
             for (auto it = dead_clients.begin(); it != dead_clients.end();)
             {
-                clients.erase((*it)->fd_.get());
+                broadcast(*it, "disconneсted");
+                disconnect(*it);
                 ++it;
             }
             dead_clients.clear();
@@ -88,7 +114,7 @@ namespace netchat
                 break;
             }
             ssize_t n = ::recv(c->fd_.get(), buff, sizeof(buff), 0);
-            std::string messages{};
+            std::vector<std::string> messages{};
             if (n > 0)
             {
                 if (c->inbuff.size() + n > MAX_INBUFF)
@@ -97,12 +123,24 @@ namespace netchat
                     break;
                 }
                 c->inbuff.append(buff, n);
-                if (!parse_message(c->inbuff, messages, c->name))
+                if (!parse_message(c->inbuff, messages))
                 {
                     c->alive = false;
                     break;
                 }
-                broadcast(c, messages);
+                for (std::string &str : messages)
+                {
+                    if (!str.empty() && str[0] == '/')
+                    {
+                        parse_msg_on_toks_for_command(c, str);
+                        continue;
+                    }
+                    else
+                    {
+                        broadcast(c, str);
+                        continue;
+                    }
+                }
             }
             else if (n == 0)
             {
@@ -177,23 +215,26 @@ namespace netchat
 
     void server::broadcast(const Client *from, std::string_view msg)
     {
-        for (auto &[fd, cl] : clients)
+        std::string msg_with_prefix_client = "[" + from->name + "]: " + std::string(msg);
+        std::string packaging{};
+        packaging_prefix_proto(msg_with_prefix_client.data(), packaging, msg_with_prefix_client.size());
+        for (auto *cl : rooms.at(from->nameroom).clients())
         {
-            if (!cl.get()->alive || cl.get() == from)
+            if (!cl->alive || cl == from)
             {
                 continue;
             }
-            if (cl.get()->outbuff.size() + msg.size() > MAX_OUTBUFF)
+            if (cl->outbuff.size() + packaging.size() > MAX_OUTBUFF)
             {
-                cl.get()->alive = false;
+                cl->alive = false;
                 continue;
             }
 
-            cl.get()->outbuff.append(msg.data(), msg.size());
+            cl->outbuff.append(packaging.data(), packaging.size());
 
-            if (!update_event(cl.get()))
+            if (!update_event(cl))
             {
-                cl.get()->alive = false;
+                cl->alive = false;
                 continue;
             }
         }
@@ -272,6 +313,8 @@ namespace netchat
                 }
                 c->name = name;
                 c->name_enter = true;
+                rooms.at("general").join(c);
+                c->nameroom = "general";
                 return;
             }
             else if (n == 0)
@@ -347,6 +390,7 @@ namespace netchat
     }
     void server::disconnect(Client *c)
     {
+        rooms.at(c->nameroom).leave(c);
         clients.erase(c->fd_.get());
     }
 
@@ -365,5 +409,148 @@ namespace netchat
             return true;
         }
         return true;
+    }
+    void server::parse_msg_on_toks_for_command(Client *c, std::string_view msg)
+    {
+        std::string_view tok[2];
+        std::size_t ntok = 0;
+        std::size_t i = 0;
+        while (i < msg.size() && ntok < 2)
+        {
+
+            while (i < msg.size() && msg[i] == ' ')
+            {
+                i++;
+                continue;
+            }
+            std::size_t start = i;
+            while (i < msg.size() && msg[i] != ' ')
+            {
+                i++;
+                continue;
+            }
+
+            tok[ntok++] = msg.substr(start, i - start);
+            continue;
+        }
+
+        message_command(c, tok, ntok);
+    }
+    void server::message_command(Client *c, std::string_view *toks, std::size_t ntoks)
+    {
+        if (toks[0] == "/create")
+        {
+            if (ntoks < 2)
+            {
+                helper_for_message_if_error("You haven’t entered the room name.", c);
+                return;
+            }
+            std::string tok1(toks[1]);
+
+            if (toks[1] == "general")
+            {
+                helper_for_message_if_error("The room name cannot be general.", c);
+                return;
+            }
+            else if (toks[1].size() > 14)
+            {
+                helper_for_message_if_error("Name room cannot be longest 14 characters", c);
+                return;
+            }
+            else if (rooms.find(tok1) != rooms.end())
+            {
+                helper_for_message_if_error("The room name must not match any already existing rooms.", c);
+                return;
+            }
+            else
+            {
+                rooms.try_emplace(tok1, tok1, c);
+                Room &new_room = rooms.at(tok1);
+                rooms.at(c->nameroom).leave(c);
+                new_room.join(c);
+                c->nameroom = tok1;
+                helper_for_message_if_error("You create room: " + tok1, c);
+                return;
+            }
+        }
+        else if (toks[0] == "/join")
+        {
+            if (ntoks < 2)
+            {
+                helper_for_message_if_error("You haven’t entered the room name.", c);
+                return;
+            }
+            std::string tok1(toks[1]);
+            if (c->nameroom == tok1)
+            {
+                helper_for_message_if_error("You are already a member of the " + tok1 + " room", c);
+                return;
+            }
+            auto it = rooms.find(tok1);
+            if (it == rooms.end())
+            {
+                helper_for_message_if_error("Room name not found.", c);
+                return;
+            }
+            else
+            {
+                rooms.at(c->nameroom).leave(c);
+                (*it).second.join(c);
+                c->nameroom = tok1;
+            }
+        }
+        else if (toks[0] == "/leave")
+        {
+            if(ntoks != 1){
+                helper_for_message_if_error("You have entered extra characters. Please enter /leave.", c);
+                return;
+            }
+            if (c->nameroom == "general")
+            {
+                helper_for_message_if_error("You cannot leave from general room", c);
+                return;
+            }
+            else
+            {
+                std::string beforeroom = c->nameroom;
+                rooms.at(c->nameroom).leave(c);
+                rooms.at("general").join(c);
+                c->nameroom = "general";
+
+                helper_for_message_if_error("You left the " + beforeroom + " room and were redirected to the “general” room.", c);
+                return;
+            }
+        }
+        else if (toks[0] == "/delete")
+        {
+            if (ntoks < 2)
+            {
+                helper_for_message_if_error("You haven’t entered the room name.", c);
+                return;
+            }
+            std::string tok1(toks[1]);
+            auto it = rooms.find(tok1);
+            if (it == rooms.end())
+            {
+                helper_for_message_if_error("Room name not found", c);
+                return;
+            }
+            if ((*it).second.creator() == c)
+            {
+                move_all_to_general((*it).second);
+                rooms.erase(tok1);
+                return;
+            }
+            else
+            {
+                helper_for_message_if_error("You are not creator in this room and you don't have no authority to delete this room", c);
+                return;
+            }
+        }
+        else
+        {
+            helper_for_message_if_error("Unkown command.", c);
+            return;
+        }
     }
 }

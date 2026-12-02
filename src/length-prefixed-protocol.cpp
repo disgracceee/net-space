@@ -14,7 +14,7 @@ namespace netchat
         out.append(data, len);
     }
 
-    bool parse_message(std::string &inbuff, std::string &out, std::string_view name)
+    bool parse_message(std::string &inbuff, std::vector<std::string> &out)
     {
         std::size_t offset = 0;
 
@@ -39,11 +39,8 @@ namespace netchat
             {
                 break;
             }
-            std::string msg_with_prefix_client("[" + std::string(name) + "]:");
             std::string data(inbuff.data() + offset + header, len);
-            msg_with_prefix_client += data;
-
-            packaging_prefix_proto(msg_with_prefix_client.data(), out, msg_with_prefix_client.size());
+            out.push_back(data);
             offset += len + header;
         }
 

@@ -19,7 +19,7 @@ namespace netchat
         std::string name;
         bool name_enter = false;
         bool send_enter_name = false;
-        std::string nameroom{};
+        std::string nameroom = "general";
     };
 
 }
