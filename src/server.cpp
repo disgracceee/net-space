@@ -30,7 +30,8 @@ namespace netchat
             cl->nameroom = "general";
         }
     }
-    server::server(uint16_t port) : fd_lst(create_listener_socket(port)) {
+    server::server(uint16_t port) : fd_lst(create_listener_socket(port))
+    {
         rooms.try_emplace("general", "general");
     }
     void server::run()
@@ -390,8 +391,39 @@ namespace netchat
     }
     void server::disconnect(Client *c)
     {
-        rooms.at(c->nameroom).leave(c);
-        clients.erase(c->fd_.get());
+        std::vector<std::string> name_dell_room_if_creator{};
+        for (auto &[name, room] : rooms)
+        {
+            if(room.creator() == nullptr){
+                continue;
+            }
+            if (room.creator()->fd_.get() == c->fd_.get())
+            {
+                name_dell_room_if_creator.push_back(name);
+            }
+        }
+        std::size_t i = 0;
+        if (name_dell_room_if_creator.size() != 0)
+        {
+            while (i < name_dell_room_if_creator.size())
+            {
+                move_all_to_general(rooms.at(name_dell_room_if_creator[i]));
+                rooms.erase(name_dell_room_if_creator[i]);
+                i++;
+            }
+        }
+        auto it = rooms.find(c->nameroom);
+        if (it != rooms.end())
+        {
+            (*it).second.leave(c);
+            clients.erase(c->fd_.get());
+            return;
+        }
+        else
+        {
+            clients.erase(c->fd_.get());
+            return;
+        }
     }
 
     bool server::first_msg_for_cl(Client *c)
@@ -501,7 +533,8 @@ namespace netchat
         }
         else if (toks[0] == "/leave")
         {
-            if(ntoks != 1){
+            if (ntoks != 1)
+            {
                 helper_for_message_if_error("You have entered extra characters. Please enter /leave.", c);
                 return;
             }
