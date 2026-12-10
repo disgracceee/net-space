@@ -8,3 +8,17 @@ add_library(netcore src/net.cpp src/epoll.cpp src/server.cpp src/length-prefixed
 add_executable(client apps/client/main.cpp)
 add_executable(server apps/server/main.cpp)
 target_link_libraries(server PRIVATE netcore)
+include(FetchContent)
+FetchContent_Declare(googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG        v1.14.0
+)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(protocol_tests tests/protocol_tests.cpp)
+target_link_libraries(protocol_tests PRIVATE netcore GTest::gtest_main)
+
+add_test(NAME protocol_tests COMMAND protocol_tests)
