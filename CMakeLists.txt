@@ -20,5 +20,8 @@ enable_testing()
 
 add_executable(protocol_tests tests/protocol_tests.cpp)
 target_link_libraries(protocol_tests PRIVATE netcore GTest::gtest_main)
-
 add_test(NAME protocol_tests COMMAND protocol_tests)
+
+add_executable(room_test tests/room_test.cpp)
+target_link_libraries(room_test PRIVATE netcore GTest::gtest_main)
+add_test(NAME room_test COMMAND room_test)

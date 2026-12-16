@@ -65,19 +65,7 @@ namespace netchat
                 else if (events[i].data.ptr != nullptr)
                 {
                     c = static_cast<Client *>(events[i].data.ptr);
-                    if (c->name_enter)
-                    {
-                        recv(c);
-                    }
-                    else
-                    {
-                        first_msg_for_name(c);
-                        if (c->alive == false)
-                        {
-                            dead_clients.push_back(c);
-                            continue;
-                        }
-                    }
+                    recv(c);
                 }
                 if (!c->alive)
                 {
@@ -97,12 +85,24 @@ namespace netchat
 
             for (auto it = dead_clients.begin(); it != dead_clients.end();)
             {
-                broadcast(*it, "disconneсted");
+                broadcast(*it, "disconnected");
                 disconnect(*it);
                 ++it;
             }
             dead_clients.clear();
             continue;
+        }
+    }
+    int server::helper_for_tests(const std::string &data)
+    {
+        auto it = rooms.find(data);
+        if (it != rooms.end())
+        {
+            return 1;
+        }
+        else
+        {
+            return 0;
         }
     }
     void server::recv(Client *c)
@@ -131,6 +131,32 @@ namespace netchat
                 }
                 for (std::string &str : messages)
                 {
+                    if (!c->name_enter && !str.empty())
+                    {
+                        if (str[0] == '/')
+                        {
+                            helper_for_message_if_error("first message cannot be command", c);
+                            break;
+                        }
+                        else if (str.size() > 20 || str.size() < 5)
+                        {
+                            helper_for_message_if_error(str.size() > 20
+                                                            ? "Name cannot be longest 20 characters.\nEnter new name:"
+                                                            : "Name cannot be small 5 characters.\nEnter new name:",
+                                                        c);
+                            break;
+                        }
+                        if (name_users.find(str) != name_users.end())
+                        {
+                            helper_for_message_if_error("This name is used. Please use unique name\n", c);
+                            break;
+                        }
+                        name_users.emplace(str);
+                        c->name.assign(str);
+                        c->name_enter = true;
+                        broadcast(c, "connected\n");
+                        continue;
+                    }
                     if (!str.empty() && str[0] == '/')
                     {
                         parse_msg_on_toks_for_command(c, str);
@@ -193,6 +219,8 @@ namespace netchat
                     clients.erase(fd_client);
                     continue;
                 }
+                clients[fd_client].get()->nameroom = "general";
+                rooms.at("general").join(clients[fd_client].get());
             }
             else if (fd_client < 0)
             {
@@ -216,12 +244,20 @@ namespace netchat
 
     void server::broadcast(const Client *from, std::string_view msg)
     {
+        if (!from->name_enter)
+        {
+            return;
+        }
         std::string msg_with_prefix_client = "[" + from->name + "]: " + std::string(msg);
         std::string packaging{};
         packaging_prefix_proto(msg_with_prefix_client.data(), packaging, msg_with_prefix_client.size());
         for (auto *cl : rooms.at(from->nameroom).clients())
         {
             if (!cl->alive || cl == from)
+            {
+                continue;
+            }
+            if (!cl->name_enter)
             {
                 continue;
             }
@@ -275,75 +311,6 @@ namespace netchat
         }
         return true;
     }
-    void server::first_msg_for_name(Client *c)
-    {
-        char buff[1024];
-        while (true)
-        {
-            ssize_t n = ::recv(c->fd_.get(), buff, sizeof(buff), 0);
-            if (n > 0)
-            {
-                if (c->inbuff.append(buff, n).size() > MAX_INBUFF)
-                {
-                    c->alive = false;
-                    return;
-                }
-                std::string name{};
-                if (!parse_message(c->inbuff, name))
-                {
-                    c->alive = false;
-                    return;
-                }
-                if (name.empty())
-                {
-                    continue;
-                }
-
-                if (name.size() > 20 || name.size() < 6)
-                {
-                    std::string msg = (name.size() > 20)
-                                          ? "Your name cannot be longer than 20 characters. Enter new name:"
-                                          : "Your name cannot be small than 6 characters. Enter new name:";
-                    packaging_prefix_proto(msg.data(), c->outbuff, static_cast<uint32_t>(msg.size()));
-                    send(c);
-                    if (!c->alive)
-                    {
-                        return;
-                    }
-                    continue;
-                }
-                c->name = name;
-                c->name_enter = true;
-                rooms.at("general").join(c);
-                c->nameroom = "general";
-                return;
-            }
-            else if (n == 0)
-            {
-                c->fin = true;
-                break;
-            }
-            else if (n < 0)
-            {
-                if (errno == ECONNRESET || errno == ECONNABORTED || errno == EPIPE)
-                {
-                    c->alive = false;
-                    return;
-                }
-                else if (errno == EAGAIN || errno == EWOULDBLOCK)
-                {
-                    return;
-                }
-                else if (errno == EINTR)
-                {
-                    continue;
-                }
-                c->alive = false;
-                perror("fatal error recv(name)");
-                return;
-            }
-        }
-    }
     void server::send(Client *c)
     {
         std::size_t sent = 0;
@@ -391,10 +358,15 @@ namespace netchat
     }
     void server::disconnect(Client *c)
     {
+        if (c->name_enter)
+        {
+            name_users.erase(c->name);
+        }
         std::vector<std::string> name_dell_room_if_creator{};
         for (auto &[name, room] : rooms)
         {
-            if(room.creator() == nullptr){
+            if (room.creator() == nullptr)
+            {
                 continue;
             }
             if (room.creator()->fd_.get() == c->fd_.get())
