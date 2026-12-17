@@ -10,6 +10,36 @@ std::string inbuff{};
 std::string outbuff{};
 constexpr int PORT = 8080;
 
+using namespace netchat;
+
+bool connect_support(int sock, sockaddr_in &addr){
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(PORT);
+
+    int n = ::connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    if(n != 0){
+        return false;
+    }
+    return true;
+}
+
+int create_sock_and_connect(UniqueFd &sock_Unique){
+    UniqueFd temp(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    if(temp.get() < 0){
+        perror("Error socket(::socket)");
+        return -1;
+    }
+    sock_Unique = std::move(temp);
+    sockaddr_in addr{};
+    if(!connect_support(sock_Unique.get(), addr)){
+        std::cerr << "Error connect(::connect)\n";
+        return -2;
+    }
+    return 0;
+}
+
+
 bool recvall(int sock, char *buff, int length)
 {
     int received = 0;
@@ -25,19 +55,27 @@ bool recvall(int sock, char *buff, int length)
     return true;
 }
 
-void received_thread(int sock)
+int received_message(int sock)
 {
     uint32_t len = 0;
     bool yes = recvall(sock, reinterpret_cast<char *>(&len), 4);
-    ASSERT_GT(yes, 0) << "Error recvall";
+    if(!yes){
+        return -2;
+    }
     uint32_t len_host = ntohl(len);
-    ASSERT_LT(len_host, 1024 * 1024) << "out of MAX_BUFF";
-
+    if(len_host > 1024*1024){
+        std::cerr << "out of MAX_BUFF(received_message)\n";
+        return -1;
+    }
     std::string message(len_host, '\0');
     yes = recvall(sock, message.data(), len_host);
-    ASSERT_GT(yes, 0) << "Error recvall";
+    if(!yes){
+        std::cerr << "Error protocol(received_message)\n";
+        return -2;
+    }
 
     std::cout << message << '\n';
+    return 0;
 }
 
 std::string pack(const char *data)
@@ -49,23 +87,18 @@ std::string pack(const char *data)
     namepacket.append(name);
     return namepacket;
 }
-using namespace netchat;
 TEST(RoomTests, JoinAddsClient)
 {
-    server srv(8080);
+    server srv(PORT);
     std::thread th(&server::run, &srv);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-    UniqueFd fd_client(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
-    ASSERT_GE(fd_client.get(), 0) << "Error socket(fd_client)";
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(PORT);
-    std::cout << "Connecting.........\n";
-    int n = ::connect(fd_client.get(), reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
+    UniqueFd fd_client;
+    int cr = create_sock_and_connect(fd_client);
+    ASSERT_EQ(cr, 0) << "create_sock_and_connect failed, code = " << cr;
     std::cout << "Connected\n";
-    ASSERT_GE(n, 0) << "error connect";
-    received_thread(fd_client.get());
+    int re = received_message(fd_client.get());
+    ASSERT_EQ(re, 0) << "received_message failed, code = " << re;
     std::cout << "MARK: greeting read\n";
     std::string name_with_prefix = pack("dmitriy");
     ssize_t sent = 0;
@@ -82,11 +115,12 @@ TEST(RoomTests, JoinAddsClient)
     while (sent < command.size())
     {
         ssize_t bytes = ::send(fd_client.get(), command.data() + sent, command.size() - sent, 0);
-        ASSERT_GE(bytes, 0) << "Error connection with server.";
+        ASSERT_GT(bytes, 0) << "Error connection with server.\n";
         sent += bytes;
     }
     std::cout << "MARK: command sent\n";
-    received_thread(fd_client.get());
+    re = received_message(fd_client.get());
+    ASSERT_EQ(re, 0) << "received_message failed, code = " << re;
     int val = srv.helper_for_tests("cs2room");
     ASSERT_GT(val, 0) << "Google test create cs2room failed";
     th.detach();
