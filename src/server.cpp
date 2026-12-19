@@ -38,9 +38,9 @@ namespace netchat
     {
         signal(SIGPIPE, SIG_IGN);
         add_lst_in_epoll(EPOLLET | EPOLLIN, fd_lst.get());
-        while (true)
+        while (running.load())
         {
-            int n = epoll_fd.wait(events, -1, MAX_EVENTS);
+            int n = epoll_fd.wait(events, 100, MAX_EVENTS);
 
             if (n == 0)
             {
@@ -93,9 +93,9 @@ namespace netchat
             continue;
         }
     }
-    int server::helper_for_tests(const std::string &data)
+    int server::helper_for_tests_find_room(const std::string &nameroom)
     {
-        auto it = rooms.find(data);
+        auto it = rooms.find(nameroom);
         if (it != rooms.end())
         {
             return 1;
@@ -104,6 +104,27 @@ namespace netchat
         {
             return 0;
         }
+    }
+    int server::helper_for_tests_find_in_room(const std::string& nameroom, Client * c)
+    {
+        auto it = rooms.find(nameroom);
+        if(it == rooms.end()){
+            return -1;
+        }
+        auto it2 = (*it).second.clients().find(c);
+        if(it2 == (*it).second.clients().end()){
+            return -2;
+        }
+        return 0;
+    }
+    Client *server::helper_for_tests_find_client(const std::string& name)
+    {
+        for(auto& [fd, client] : clients){
+            if(client.get()->name == name){
+                return client.get();
+            }
+        }
+        return nullptr;
     }
     void server::recv(Client *c)
     {

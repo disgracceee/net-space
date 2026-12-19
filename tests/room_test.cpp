@@ -8,41 +8,46 @@
 
 std::string inbuff{};
 std::string outbuff{};
+constexpr int PORT2 = 8081;
 constexpr int PORT = 8080;
 
 using namespace netchat;
 
-bool connect_support(int sock, sockaddr_in &addr){
+bool connect_support(int sock, sockaddr_in &addr, int PORT)
+{
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_family = AF_INET;
     addr.sin_port = htons(PORT);
 
-    int n = ::connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
-    if(n != 0){
+    int n = ::connect(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
+    if (n != 0)
+    {
         return false;
     }
     return true;
 }
 
-int create_sock_and_connect(UniqueFd &sock_Unique){
+int create_sock_and_connect(UniqueFd &sock_Unique, int PORT)
+{
     UniqueFd temp(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
-    if(temp.get() < 0){
+    if (temp.get() < 0)
+    {
         perror("Error socket(::socket)");
         return -1;
     }
     sock_Unique = std::move(temp);
     sockaddr_in addr{};
-    if(!connect_support(sock_Unique.get(), addr)){
+    if (!connect_support(sock_Unique.get(), addr, PORT))
+    {
         std::cerr << "Error connect(::connect)\n";
         return -2;
     }
     return 0;
 }
 
-
-bool recvall(int sock, char *buff, int length)
+bool recvall(int sock, char *buff, size_t length)
 {
-    int received = 0;
+    size_t received = 0;
     while (received < length)
     {
         ssize_t n = ::recv(sock, buff + received, length - received, 0);
@@ -55,21 +60,47 @@ bool recvall(int sock, char *buff, int length)
     return true;
 }
 
+bool send_message(int sock, const char *data, size_t length)
+{
+    ssize_t sent = 0;
+    while (sent < length)
+    {
+        ssize_t n = ::send(sock, data + sent, length - sent, 0);
+        if (n > 0)
+        {
+            sent += n;
+            continue;
+        }
+        else if (n == 0)
+        {
+            return false;
+        }
+        else if (n < 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 int received_message(int sock)
 {
     uint32_t len = 0;
     bool yes = recvall(sock, reinterpret_cast<char *>(&len), 4);
-    if(!yes){
+    if (!yes)
+    {
         return -2;
     }
     uint32_t len_host = ntohl(len);
-    if(len_host > 1024*1024){
+    if (len_host > 1024 * 1024)
+    {
         std::cerr << "out of MAX_BUFF(received_message)\n";
         return -1;
     }
     std::string message(len_host, '\0');
     yes = recvall(sock, message.data(), len_host);
-    if(!yes){
+    if (!yes)
+    {
         std::cerr << "Error protocol(received_message)\n";
         return -2;
     }
@@ -87,14 +118,14 @@ std::string pack(const char *data)
     namepacket.append(name);
     return namepacket;
 }
-TEST(RoomTests, JoinAddsClient)
+TEST(RoomTests, ClientCreateRoom)
 {
     server srv(PORT);
     std::thread th(&server::run, &srv);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     UniqueFd fd_client;
-    int cr = create_sock_and_connect(fd_client);
+    int cr = create_sock_and_connect(fd_client, PORT);
     ASSERT_EQ(cr, 0) << "create_sock_and_connect failed, code = " << cr;
     std::cout << "Connected\n";
     int re = received_message(fd_client.get());
@@ -121,7 +152,59 @@ TEST(RoomTests, JoinAddsClient)
     std::cout << "MARK: command sent\n";
     re = received_message(fd_client.get());
     ASSERT_EQ(re, 0) << "received_message failed, code = " << re;
-    int val = srv.helper_for_tests("cs2room");
+    int val = srv.helper_for_tests_find_room("cs2room");
     ASSERT_GT(val, 0) << "Google test create cs2room failed";
-    th.detach();
+
+    srv.stop();
+    th.join();
+}
+
+TEST(RoomTests, ClientJoinRoom)
+{
+    server srv(PORT);        
+    std::thread th(&server::run, &srv);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    UniqueFd fd_client1;
+    int cr1 = create_sock_and_connect(fd_client1, PORT);
+    ASSERT_EQ(cr1, 0) << "[first] create_sock_and_connect fault, code = " << cr1;
+    UniqueFd fd_client2;
+    Client c(std::move(fd_client2));
+    cr1 = create_sock_and_connect(c.fd_, PORT);
+    ASSERT_EQ(cr1, 0) << "[Second] create_sock_and_connect fault, code = " << cr1;
+
+    std::string name1 = pack("Dmitriy");
+    std::string name2 = pack("Vanya");
+
+    int re = received_message(fd_client1.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
+    re = received_message(c.fd_.get());
+    ASSERT_EQ(re, 0) << "[second] received_message fault, code = " << re;
+
+    bool yes = send_message(fd_client1.get(), name1.data(), name1.size());
+    ASSERT_TRUE(yes) << "[first] send_message(name) fault";
+    yes = send_message(c.fd_.get(), name2.data(), name2.size());
+    ASSERT_TRUE(yes) << "[second] send_message(name) fault";
+
+    re = received_message(fd_client1.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
+    
+
+    std::string command = pack("/create cs2room");
+    yes = send_message(fd_client1.get(), command.data(), command.size());
+    ASSERT_TRUE(yes) << "[first] send_message(command) fault";
+    re = received_message(fd_client1.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
+
+    command = pack("/join cs2room");
+    yes = send_message(c.fd_.get(), command.data(), command.size());
+    ASSERT_TRUE(yes) << "[second] send_message(command) fault";
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    Client * client_server = srv.helper_for_tests_find_client("Vanya");
+    ASSERT_NE(client_server, nullptr) << "Client not found";
+    int val = srv.helper_for_tests_find_in_room("cs2room", client_server);
+    ASSERT_EQ(val, 0) << "Google test create cs2room failed, code = " << val;
+
+    srv.stop();
+    th.join();
 }

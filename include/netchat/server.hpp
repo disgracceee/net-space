@@ -8,6 +8,7 @@
 #include <netchat/room.hpp>
 #include <unordered_map>
 #include <memory>
+#include <atomic>
 namespace netchat
 {
     class server
@@ -15,7 +16,10 @@ namespace netchat
     public:
         explicit server(uint16_t port);
         void run();
-        int helper_for_tests(const std::string& data);
+        int helper_for_tests_find_room(const std::string& nameroom);
+        int helper_for_tests_find_in_room(const std::string& nameroom, Client * c);
+        Client* helper_for_tests_find_client(const std::string& name);
+        void stop() { running.store(false); }
     private:
         void recv(Client *c);
         void accept();
@@ -37,5 +41,6 @@ namespace netchat
         epoll_event events[MAX_EVENTS];
         std::vector<Client *> dead_clients{};
         std::unordered_map<std::string, Room> rooms;
+        std::atomic<bool> running = true;
     };
 }
