@@ -32,7 +32,7 @@ namespace netchat
         void parse_msg_on_toks_for_command(Client *c, std::string_view msg);
         void message_command(Client *c, std::string_view *toks, std::size_t ntoks);
         void helper_for_message_if_error(std::string error, Client *c);
-        void move_all_to_general(Room & r);
+        void move_all_to_general(Room & r, Client * c);
 
         UniqueFd fd_lst;
         Epoll epoll_fd;

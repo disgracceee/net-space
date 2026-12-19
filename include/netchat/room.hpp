@@ -14,7 +14,7 @@ namespace netchat
         explicit Room(std::string nameroom, Client *c = nullptr) : name_(std::move(nameroom)), creator_(c) {}
         void join(Client *c);
         void leave(Client * c);
-        void clear() { clients_.clear(); }
+        void clear() { clients_.clear(); } 
 
         Client * creator() const { return creator_;}
         std::size_t users() const { return clients_.size(); }

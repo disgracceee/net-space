@@ -22,10 +22,18 @@ namespace netchat
             return;
         }
     }
-    void server::move_all_to_general(Room &r)
+    void server::move_all_to_general(Room &r, Client * c)
     {
-        for (auto cl : r.clients())
+        auto members = r.clients();
+        for (auto cl : members)
         {
+            if(cl == c){
+                c->nameroom = "general";
+                r.leave(c);
+                rooms.at("general").join(c);
+                continue;
+            }
+            helper_for_message_if_error("You are moved to general because creator delete this room", cl);
             rooms.at("general").join(cl);
             cl->nameroom = "general";
         }
@@ -400,7 +408,7 @@ namespace netchat
         {
             while (i < name_dell_room_if_creator.size())
             {
-                move_all_to_general(rooms.at(name_dell_room_if_creator[i]));
+                move_all_to_general(rooms.at(name_dell_room_if_creator[i]), c);
                 rooms.erase(name_dell_room_if_creator[i]);
                 i++;
             }
@@ -522,6 +530,8 @@ namespace netchat
                 rooms.at(c->nameroom).leave(c);
                 (*it).second.join(c);
                 c->nameroom = tok1;
+                helper_for_message_if_error("You successfully joined to \"" + tok1 + "\" room", c);
+                return;
             }
         }
         else if (toks[0] == "/leave")
@@ -563,7 +573,8 @@ namespace netchat
             }
             if ((*it).second.creator() == c)
             {
-                move_all_to_general((*it).second);
+                move_all_to_general((*it).second, c);
+                helper_for_message_if_error("You successfully delete room: \"" + tok1 + "\". And realocate to \"general\" room ", c);
                 rooms.erase(tok1);
                 return;
             }
@@ -572,6 +583,19 @@ namespace netchat
                 helper_for_message_if_error("You are not creator in this room and you don't have no authority to delete this room", c);
                 return;
             }
+        }
+        else if(toks[0] == "/users"){
+            if(ntoks != 1) {
+                helper_for_message_if_error("You have entered extra characters. Please enter /users", c);
+                return;
+            }
+            auto it = rooms.find(c->nameroom);
+            if(it == rooms.end()){
+                helper_for_message_if_error("You have entered extra characters. Please enter /users", c);
+                return;
+            }
+            helper_for_message_if_error(std::to_string((*it).second.users()), c);
+            return;
         }
         else
         {
