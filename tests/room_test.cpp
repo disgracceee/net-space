@@ -6,8 +6,6 @@
 #include <netchat/server.hpp>
 #include <chrono>
 
-std::string inbuff{};
-std::string outbuff{};
 constexpr int PORT2 = 8081;
 constexpr int PORT = 8080;
 
@@ -83,7 +81,7 @@ bool send_message(int sock, const char *data, size_t length)
     return true;
 }
 
-int received_message(int sock)
+int received_message(int sock, std::string *out = nullptr)
 {
     uint32_t len = 0;
     bool yes = recvall(sock, reinterpret_cast<char *>(&len), 4);
@@ -104,7 +102,11 @@ int received_message(int sock)
         std::cerr << "Error protocol(received_message)\n";
         return -2;
     }
-
+    if (out)
+    {
+        out->clear();
+        out->append(message);
+    }
     std::cout << message << '\n';
     return 0;
 }
@@ -120,10 +122,11 @@ std::string pack(const char *data)
 }
 TEST(RoomTests, ClientCreateRoom)
 {
+
     server srv(PORT);
     std::thread th(&server::run, &srv);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     UniqueFd fd_client;
     int cr = create_sock_and_connect(fd_client, PORT);
     ASSERT_EQ(cr, 0) << "create_sock_and_connect failed, code = " << cr;
@@ -139,8 +142,10 @@ TEST(RoomTests, ClientCreateRoom)
         ASSERT_GT(bytes, 0) << "Error connection with server.";
         sent += bytes;
     }
-
     std::cout << "MARK: name sent\n";
+    re = received_message(fd_client.get());
+    ASSERT_EQ(re, 0) << "received_message failed, code = " << re;
+    std::cout << "MARK: greeting read\n";
     std::string command = pack("/create cs2room");
     sent = 0;
     while (sent < command.size())
@@ -161,10 +166,9 @@ TEST(RoomTests, ClientCreateRoom)
 
 TEST(RoomTests, ClientJoinRoom)
 {
-    server srv(PORT);        
+    server srv(PORT);
     std::thread th(&server::run, &srv);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     UniqueFd fd_client1;
     int cr1 = create_sock_and_connect(fd_client1, PORT);
     ASSERT_EQ(cr1, 0) << "[first] create_sock_and_connect fault, code = " << cr1;
@@ -188,7 +192,12 @@ TEST(RoomTests, ClientJoinRoom)
 
     re = received_message(fd_client1.get());
     ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
-    
+
+    re = received_message(fd_client1.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
+
+    re = received_message(c.fd_.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
 
     std::string command = pack("/create cs2room");
     yes = send_message(fd_client1.get(), command.data(), command.size());
@@ -199,11 +208,63 @@ TEST(RoomTests, ClientJoinRoom)
     command = pack("/join cs2room");
     yes = send_message(c.fd_.get(), command.data(), command.size());
     ASSERT_TRUE(yes) << "[second] send_message(command) fault";
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    Client * client_server = srv.helper_for_tests_find_client("Vanya");
+    re = received_message(c.fd_.get());
+    ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
+    Client *client_server = srv.helper_for_tests_find_client("Vanya");
     ASSERT_NE(client_server, nullptr) << "Client not found";
     int val = srv.helper_for_tests_find_in_room("cs2room", client_server);
     ASSERT_EQ(val, 0) << "Google test create cs2room failed, code = " << val;
+
+    srv.stop();
+    th.join();
+}
+
+TEST(RoomTest, ClientDeleteRoom)
+{
+    server srv(PORT);
+    std::thread th(&server::run, &srv);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    UniqueFd client_fd;
+    int cr1 = create_sock_and_connect(client_fd, PORT);
+    ASSERT_EQ(cr1, 0) << "[first] Error create_sock_and_connect, code = " << cr1;
+
+    int re = received_message(client_fd.get());
+    ASSERT_EQ(re, 0) << "[first] Error received_message, code = " << re;
+
+    std::string name = pack("disgracceee");
+
+    bool se = send_message(client_fd.get(), name.data(), name.size());
+    ASSERT_TRUE(se) << "[first] Error send_message";
+
+    re = received_message(client_fd.get());
+    ASSERT_EQ(re, 0) << "[first] Error received_message, code = " << re;
+
+    std::string command = pack("/create team");
+    se = send_message(client_fd.get(), command.data(), command.size());
+    ASSERT_TRUE(se) << "[first] Error send_message(command)";
+    re = received_message(client_fd.get());
+    ASSERT_EQ(re, 0) << "[first] Error received_message(command), code = " << re;
+    std::string room{};
+    command.clear();
+    command = pack("/room");
+    se = send_message(client_fd.get(), command.data(), command.size());
+    ASSERT_TRUE(se) << "[first] Error send_message(command)";
+    re = received_message(client_fd.get(), &room);
+    ASSERT_EQ(re, 0) << "[first] Error received_message(command), code = " << re;
+    ASSERT_EQ(room, "You are from: \"team\" room") << "[first] /room fault";
+    command.clear();
+    command = pack("/delete team");
+    se = send_message(client_fd.get(), command.data(), command.size());
+    ASSERT_TRUE(se) << "[first] Error send_message(command)";
+    re = received_message(client_fd.get());
+    ASSERT_EQ(re, 0) << "[first] Error received_message(command), code = " << re;
+    command.clear();
+    command = pack("/room");
+    se = send_message(client_fd.get(), command.data(), command.size());
+    ASSERT_TRUE(se) << "[first] Error send_message(command)";
+    re = received_message(client_fd.get(), &room);
+    ASSERT_EQ(re, 0) << "[first] Error received_message(command), code = " << re;
+    ASSERT_EQ(room, "You are from: \"general\" room") << "[first] /delete fault";
 
     srv.stop();
     th.join();
