@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <memory>
 #include <atomic>
+#include <mutex>
 namespace netchat
 {
     class server
@@ -42,5 +43,6 @@ namespace netchat
         std::vector<Client *> dead_clients{};
         std::unordered_map<std::string, Room> rooms;
         std::atomic<bool> running = true;
+        mutable std::mutex state_mutex;
     };
 }

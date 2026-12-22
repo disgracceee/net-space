@@ -49,14 +49,14 @@ namespace netchat
         while (running.load())
         {
             int n = epoll_fd.wait(events, 100, MAX_EVENTS);
-
+            std::lock_guard<std::mutex> mtx(state_mutex);
             if (n == 0)
             {
                 continue;
             }
             if (n < 0)
             {
-                if (errno == EAGAIN)
+                if (errno == EINTR )
                 {
                     continue;
                 }
@@ -103,6 +103,7 @@ namespace netchat
     }
     int server::helper_for_tests_find_room(const std::string &nameroom)
     {
+        std::lock_guard<std::mutex> mtx(state_mutex);
         auto it = rooms.find(nameroom);
         if (it != rooms.end())
         {
@@ -115,6 +116,7 @@ namespace netchat
     }
     int server::helper_for_tests_find_in_room(const std::string& nameroom, Client * c)
     {
+        std::lock_guard<std::mutex> mtx(state_mutex);
         auto it = rooms.find(nameroom);
         if(it == rooms.end()){
             return -1;
@@ -127,6 +129,7 @@ namespace netchat
     }
     Client *server::helper_for_tests_find_client(const std::string& name)
     {
+        std::lock_guard<std::mutex> mtx(state_mutex);
         for(auto& [fd, client] : clients){
             if(client.get()->name == name){
                 return client.get();
@@ -183,6 +186,7 @@ namespace netchat
                         name_users.emplace(str);
                         c->name.assign(str);
                         c->name_enter = true;
+                        helper_for_message_if_error("Welcome to the server! Use /help to communicate with the server.", c);
                         broadcast(c, "connected\n");
                         continue;
                     }
@@ -595,6 +599,27 @@ namespace netchat
                 return;
             }
             helper_for_message_if_error(std::to_string((*it).second.users()), c);
+            return;
+        }
+        else if(toks[0] == "/room"){
+            if(ntoks != 1){
+                helper_for_message_if_error("You have entered extra characters. Please enter /room", c);
+                return;
+            }
+            auto it = rooms.find(c->nameroom);
+            if(it == rooms.end()){
+                helper_for_message_if_error("Not found room", c);
+                return;
+            }
+            helper_for_message_if_error("You are from: \"" + c->nameroom + "\" room", c );
+            return;
+        }
+        else if(toks[0] == "/help"){
+            if(ntoks != 1){
+                helper_for_message_if_error("You have entered extra characters. Please enter /room", c);
+                return;
+            }
+            helper_for_message_if_error("COMMANDS: \n /help \n /room \n /users \n /delete \n /leave \n /join \n /create", c );
             return;
         }
         else
