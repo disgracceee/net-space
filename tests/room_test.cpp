@@ -11,6 +11,29 @@ constexpr int PORT = 8080;
 
 using namespace netchat;
 
+class RoomServerTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        srv_ = std::make_unique<server>(PORT);
+        th_ = std::thread(&server::run, srv_.get());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    void TearDown() override {
+        if(srv_){
+            srv_->stop();
+        }
+        if(th_.joinable()){
+            th_.join();
+        }
+    }
+
+    std::unique_ptr<server> srv_;
+    std::thread th_;
+};
+
+
 bool connect_support(int sock, sockaddr_in &addr, int PORT)
 {
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -120,12 +143,8 @@ std::string pack(const char *data)
     namepacket.append(name);
     return namepacket;
 }
-TEST(RoomTests, ClientCreateRoom)
+TEST_F(RoomServerTest, ClientCreateRoom)
 {
-
-    server srv(PORT);
-    std::thread th(&server::run, &srv);
-
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     UniqueFd fd_client;
     int cr = create_sock_and_connect(fd_client, PORT);
@@ -157,17 +176,13 @@ TEST(RoomTests, ClientCreateRoom)
     std::cout << "MARK: command sent\n";
     re = received_message(fd_client.get());
     ASSERT_EQ(re, 0) << "received_message failed, code = " << re;
-    int val = srv.helper_for_tests_find_room("cs2room");
+    int val = srv_->helper_for_tests_find_room("cs2room");
     ASSERT_GT(val, 0) << "Google test create cs2room failed";
 
-    srv.stop();
-    th.join();
 }
 
-TEST(RoomTests, ClientJoinRoom)
+TEST_F(RoomServerTest, ClientJoinRoom)
 {
-    server srv(PORT);
-    std::thread th(&server::run, &srv);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     UniqueFd fd_client1;
     int cr1 = create_sock_and_connect(fd_client1, PORT);
@@ -210,19 +225,14 @@ TEST(RoomTests, ClientJoinRoom)
     ASSERT_TRUE(yes) << "[second] send_message(command) fault";
     re = received_message(c.fd_.get());
     ASSERT_EQ(re, 0) << "[first] received_message fault, code = " << re;
-    Client *client_server = srv.helper_for_tests_find_client("Vanya");
+    Client *client_server = srv_->helper_for_tests_find_client("Vanya");
     ASSERT_NE(client_server, nullptr) << "Client not found";
-    int val = srv.helper_for_tests_find_in_room("cs2room", client_server);
+    int val = srv_->helper_for_tests_find_in_room("cs2room", client_server);
     ASSERT_EQ(val, 0) << "Google test create cs2room failed, code = " << val;
-
-    srv.stop();
-    th.join();
 }
 
-TEST(RoomTest, ClientDeleteRoom)
+TEST_F(RoomServerTest, ClientDeleteRoom)
 {
-    server srv(PORT);
-    std::thread th(&server::run, &srv);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     UniqueFd client_fd;
     int cr1 = create_sock_and_connect(client_fd, PORT);
@@ -266,6 +276,4 @@ TEST(RoomTest, ClientDeleteRoom)
     ASSERT_EQ(re, 0) << "[first] Error received_message(command), code = " << re;
     ASSERT_EQ(room, "You are from: \"general\" room") << "[first] /delete fault";
 
-    srv.stop();
-    th.join();
 }
