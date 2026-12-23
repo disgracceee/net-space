@@ -2,6 +2,7 @@
 .vscode/
 
 # Директории сборки (CMake, ручная сборка)
+build-tsan/
 build/
 out/
 bin/
