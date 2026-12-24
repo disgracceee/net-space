@@ -27,7 +27,7 @@ namespace netchat
 
         set_reuse(fd_lst.get());
         if(!set_nonblocking(fd_lst.get())){
-            std::system_error(errno, std::system_category(), "set_noblocking");
+            throw std::system_error(errno, std::system_category(), "set_noblocking");
         }
 
         sockaddr_in addr{};

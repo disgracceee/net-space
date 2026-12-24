@@ -17,20 +17,20 @@ namespace netchat
         }
         packaging_prefix_proto(error.data(), c->outbuff, static_cast<uint32_t>(error.size()));
         send(c);
-        if (c->alive == false)
-        {
-            return;
-        }
     }
-    void server::move_all_to_general(Room &r, Client * c)
+    void server::move_all_to_general(Room &r, Client *c)
     {
         auto members = r.clients();
         for (auto cl : members)
         {
-            if(cl == c){
+            if (cl == c)
+            {
                 c->nameroom = "general";
                 r.leave(c);
                 rooms.at("general").join(c);
+                continue;
+            }
+            if(!cl->alive){
                 continue;
             }
             helper_for_message_if_error("You are moved to general because creator delete this room", cl);
@@ -56,7 +56,7 @@ namespace netchat
             }
             if (n < 0)
             {
-                if (errno == EINTR )
+                if (errno == EINTR)
                 {
                     continue;
                 }
@@ -114,24 +114,28 @@ namespace netchat
             return 0;
         }
     }
-    int server::helper_for_tests_find_in_room(const std::string& nameroom, Client * c)
+    int server::helper_for_tests_find_in_room(const std::string &nameroom, Client *c)
     {
         std::lock_guard<std::mutex> mtx(state_mutex);
         auto it = rooms.find(nameroom);
-        if(it == rooms.end()){
+        if (it == rooms.end())
+        {
             return -1;
         }
         auto it2 = (*it).second.clients().find(c);
-        if(it2 == (*it).second.clients().end()){
+        if (it2 == (*it).second.clients().end())
+        {
             return -2;
         }
         return 0;
     }
-    Client *server::helper_for_tests_find_client(const std::string& name)
+    Client *server::helper_for_tests_find_client(const std::string &name)
     {
         std::lock_guard<std::mutex> mtx(state_mutex);
-        for(auto& [fd, client] : clients){
-            if(client.get()->name == name){
+        for (auto &[fd, client] : clients)
+        {
+            if (client.get()->name == name)
+            {
                 return client.get();
             }
         }
@@ -168,7 +172,11 @@ namespace netchat
                         if (str[0] == '/')
                         {
                             helper_for_message_if_error("first message cannot be command", c);
-                            break;
+                            if (!c->alive)
+                            {
+                                break;
+                            }
+                            continue;
                         }
                         else if (str.size() > 20 || str.size() < 5)
                         {
@@ -176,23 +184,39 @@ namespace netchat
                                                             ? "Name cannot be longest 20 characters.\nEnter new name:"
                                                             : "Name cannot be small 5 characters.\nEnter new name:",
                                                         c);
-                            break;
+                            if (!c->alive)
+                            {
+                                break;
+                            }
+                            continue;
                         }
                         if (name_users.find(str) != name_users.end())
                         {
                             helper_for_message_if_error("This name is used. Please use unique name\n", c);
-                            break;
+                            if (!c->alive)
+                            {
+                                break;
+                            }
+                            continue;
                         }
                         name_users.emplace(str);
                         c->name.assign(str);
                         c->name_enter = true;
                         helper_for_message_if_error("Welcome to the server! Use /help to communicate with the server.", c);
+                        if (!c->alive)
+                        {
+                            break;
+                        }
                         broadcast(c, "connected\n");
                         continue;
                     }
                     if (!str.empty() && str[0] == '/')
                     {
                         parse_msg_on_toks_for_command(c, str);
+                        if (!c->alive)
+                        {
+                            break;
+                        }
                         continue;
                     }
                     else
@@ -402,7 +426,7 @@ namespace netchat
             {
                 continue;
             }
-            if (room.creator()->fd_.get() == c->fd_.get())
+            if (room.creator() == c)
             {
                 name_dell_room_if_creator.push_back(name);
             }
@@ -588,38 +612,46 @@ namespace netchat
                 return;
             }
         }
-        else if(toks[0] == "/users"){
-            if(ntoks != 1) {
+        else if (toks[0] == "/users")
+        {
+            if (ntoks != 1)
+            {
                 helper_for_message_if_error("You have entered extra characters. Please enter /users", c);
                 return;
             }
             auto it = rooms.find(c->nameroom);
-            if(it == rooms.end()){
+            if (it == rooms.end())
+            {
                 helper_for_message_if_error("You have entered extra characters. Please enter /users", c);
                 return;
             }
             helper_for_message_if_error(std::to_string((*it).second.users()), c);
             return;
         }
-        else if(toks[0] == "/room"){
-            if(ntoks != 1){
+        else if (toks[0] == "/room")
+        {
+            if (ntoks != 1)
+            {
                 helper_for_message_if_error("You have entered extra characters. Please enter /room", c);
                 return;
             }
             auto it = rooms.find(c->nameroom);
-            if(it == rooms.end()){
+            if (it == rooms.end())
+            {
                 helper_for_message_if_error("Not found room", c);
                 return;
             }
-            helper_for_message_if_error("You are from: \"" + c->nameroom + "\" room", c );
+            helper_for_message_if_error("You are from: \"" + c->nameroom + "\" room", c);
             return;
         }
-        else if(toks[0] == "/help"){
-            if(ntoks != 1){
+        else if (toks[0] == "/help")
+        {
+            if (ntoks != 1)
+            {
                 helper_for_message_if_error("You have entered extra characters. Please enter /room", c);
                 return;
             }
-            helper_for_message_if_error("COMMANDS: \n /help \n /room \n /users \n /delete \n /leave \n /join \n /create", c );
+            helper_for_message_if_error("COMMANDS: \n /help \n /room \n /users \n /delete \n /leave \n /join \n /create", c);
             return;
         }
         else
